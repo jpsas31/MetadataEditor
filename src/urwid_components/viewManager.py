@@ -20,6 +20,7 @@ class ViewManager:
         self.key_handler = key_handler
         self.views = {}
         self.current_view_frame = None
+        self.current_view = None
         self.view_order = []
         self._initialize_views()
 
@@ -46,6 +47,7 @@ class ViewManager:
             song_list=self.shared_song_list,
             widget_map=self._widget_map,
             view_info=self.view_info,
+            key_handler=self.key_handler,
         )
 
         simple_display = MusicPlayerView(
@@ -55,11 +57,14 @@ class ViewManager:
             song_list=self.shared_song_list,
             widget_map=self._widget_map,
             view_info=self.view_info,
+            key_handler=self.key_handler,
         )
 
         background_view = urwid.Frame(
             urwid.SolidFill("▒"), header=shared_header, footer=shared_footer
         )
+
+        self.current_view = simple_display
 
         self.add_view("music", simple_display, "Music Player")
         self.add_view("edit", display, "Main View")
@@ -92,6 +97,7 @@ class ViewManager:
         """Change the current view."""
         view = self.get_view(key)
         if view:
+            self.current_view = view
             self.shared_song_list.set_view(view)
-            self.current_view_frame = view.frame
+            self.current_view_frame = view
         return self.current_view_frame
