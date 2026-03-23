@@ -9,7 +9,7 @@ from src.logging_config import setup_logging
 from src.media import AudioPlayer
 
 # from src.keyHandler import KeyHandler
-from src.newkeyhandler import CTX_GLOBAL, KeyHandler
+from src.newkeyhandler import KeyHandler
 from src.urwid_components.help import HelpDialog
 from src.urwid_components.viewManager import ViewManager
 from src.viewInfo import ViewInfo
@@ -27,6 +27,11 @@ class MainLoopManager:
         ("normal", "black", "light blue"),
         ("complete", "black", "dark magenta"),
         ("main shadow", "dark gray", "black"),
+        ("bg background", "light gray", "black"),
+        ("bg 1", "black", "dark blue", "standout"),
+        ("bg 1 smooth", "dark blue", "black"),
+        ("bg 2", "black", "dark cyan", "standout"),
+        ("bg 2 smooth", "dark cyan", "black"),
     ]
 
     def __init__(self, dir):
@@ -37,19 +42,18 @@ class MainLoopManager:
         self.initialize_key_handler()
         self.view_manager = ViewManager(self.audio_player, self.key_handler, self.view_info)
 
-        self.view_manager.current_view_frame = self.view_manager.get_view("music").frame
+        self.view_manager.current_view_frame = self.view_manager.get_view("music")
         self.loop = urwid.MainLoop(
             self.view_manager.current_view_frame,
             palette=self.Palette,
             unhandled_input=self._unhandled_input,
         )
 
-        threading.Thread(
-            target=self.audio_player.thread_play,
-            args=[self.view_manager.current_view_frame.footer.music_bar.update_position],
-        ).start()
+        self._alarms = {}
 
-        self._schedule_message_check()
+        self.register_timed_update("update_progress_bar", 0.1, self._update_progress_bar)
+        self.register_timed_update("update_visualizer", 1 / 30, self._update_visualizer)
+        self.register_timed_update("check_message", 0.5, self._check_messages)
 
     def initialize_key_handler(self):
         """Initialize the key handler."""
@@ -66,18 +70,12 @@ class MainLoopManager:
         )
 
     def _unhandled_input(self, key):
-        """Handle unhandled input at the top level."""
-        if self.key_handler.handle_key(key, CTX_GLOBAL):
-            return True
+        """Last-resort handler for keys not consumed by any widget."""
         return key
 
-    def _schedule_message_check(self):
-        self.loop.set_alarm_in(0.5, self._check_messages)
-
-    def _check_messages(self, loop, *_args):
+    def _check_messages(self, *_args):
         main_display = self.view_manager.get_view("edit")
-        if main_display.should_update_song_list:
-            loop.set_alarm_in(5, main_display._update_song_list)
+
         try:
             msg = main_display.youtube.message_queue.get_nowait()
             if msg and main_display.text_info:
@@ -85,7 +83,23 @@ class MainLoopManager:
         except queue.Empty:
             pass
 
-        self._schedule_message_check()
+    def register_timed_update(self, name: str, interval: float, callback):
+        """Register a recurring alarm. Returns cancel function."""
+
+        def wrapper(loop, data):
+            callback()
+
+            loop.set_alarm_in(interval, wrapper)
+
+        handle = self.loop.set_alarm_in(interval, wrapper)
+        self._alarms[name] = handle
+
+        return lambda: self._cancel_alarm(name)
+
+    def _cancel_alarm(self, name):
+        if name in self._alarms:
+            self.loop.remove_alarm(self._alarms[name])
+            del self._alarms[name]
 
     def change_view(self, key):
         self.loop.widget = self.view_manager.change_view(key)
@@ -148,3 +162,17 @@ class MainLoopManager:
 
     def start(self):
         self.loop.run()
+
+    def _update_progress_bar(self):
+        view = self.view_manager.current_view
+        if view and view.audio_player.is_playing():
+            sound_length = view.audio_player.sound_length
+            play_position = view.audio_player.get_play_position()
+            view.footer.music_bar.update_position(sound_length, play_position)
+
+    def _update_visualizer(self):
+        view = self.view_manager.current_view
+        if view and hasattr(view, "visualizer") and self.audio_player.is_playing():
+            bar_heights, safe_max = view.visualizer.update_graph()
+            view.visualizer.set_data(bar_heights, safe_max)
+            view.visualizer._invalidate()

@@ -28,3 +28,6 @@ m = "volume_toggle_mute"
 l = "loop_toggle"
 delete = "delete"
 
+[music_player]
+i = "toggle_info"
+v = "toggle_visualizer"

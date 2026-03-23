@@ -13,6 +13,7 @@ CTX_LIST = "list"
 CTX_METADATA = "metadata"
 CTX_YOUTUBE = "youtube"
 CTX_POPUP = "popup"
+CTX_MUSIC_PLAYER = "music_player"
 
 
 class KeyBinding:
@@ -51,7 +52,9 @@ class KeyHandler:
             CTX_METADATA: CTX_GLOBAL,
             CTX_YOUTUBE: CTX_GLOBAL,
             CTX_POPUP: CTX_GLOBAL,
+            CTX_MUSIC_PLAYER: CTX_GLOBAL,
         }
+
         self._initialize_default_mappings()
 
     def get_context_chain(self, widget_context: str) -> list[str]:
@@ -135,6 +138,7 @@ class KeyHandler:
             CTX_METADATA: {},
             CTX_YOUTUBE: {},
             CTX_POPUP: {},
+            CTX_MUSIC_PLAYER: {},
         }
 
         self.keymaps[CTX_GLOBAL].update(default_global)
