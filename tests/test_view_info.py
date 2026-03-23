@@ -26,10 +26,10 @@ class TestViewInfo:
         view = ViewInfo("/test/dir")
 
         mock_chdir.assert_called_once_with("/test/dir")
-        assert len(view.canciones) == 3
-        assert "song1.mp3" in view.canciones
-        assert "song4.mp3" in view.canciones
-        assert "song3.txt" not in view.canciones
+        assert len(view.songs) == 3
+        assert "song1.mp3" in view.songs
+        assert "song4.mp3" in view.songs
+        assert "song3.txt" not in view.songs
 
     @patch("src.viewInfo.os.chdir")
     @patch("src.viewInfo.os.listdir")
@@ -38,7 +38,7 @@ class TestViewInfo:
 
         view = ViewInfo("/test/dir")
 
-        assert view.canciones == ["a_song.mp3", "m_song.mp3", "z_song.mp3"]
+        assert view.songs == ["a_song.mp3", "m_song.mp3", "z_song.mp3"]
 
     @patch("src.viewInfo.os.chdir")
     @patch("src.viewInfo.os.listdir")
@@ -56,7 +56,7 @@ class TestViewInfo:
         view = ViewInfo("/test/dir")
         view.add_song("c.mp3")
 
-        assert "c.mp3" in view.canciones
+        assert "c.mp3" in view.songs
 
     @patch("src.viewInfo.os.chdir")
     @patch("src.viewInfo.os.listdir")
@@ -66,7 +66,7 @@ class TestViewInfo:
         view = ViewInfo("/test/dir")
         view.delete_song("a.mp3")
 
-        assert "a.mp3" not in view.canciones
+        assert "a.mp3" not in view.songs
 
     @patch("src.viewInfo.os.chdir")
     @patch("src.viewInfo.os.listdir")
