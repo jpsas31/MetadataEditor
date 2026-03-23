@@ -37,14 +37,16 @@ class Youtube:
             logger.info("Download is Done")
 
     def youtube_descarga(self, link):
-        logger.info(f"Downloading URL: {link}")
         download_options = {
             "format": "bestaudio/best",
             "no_warnings": True,
-            "ignoreerrors": True,
+            "ignoreerrors": False,  # Turn off to see the actual error trace
             "logger": YoutubeLogger(self.message_queue),
             "outtmpl": "%(title)s.%(ext)s",
-            "nocheckcertificate": True,
+            # 1. Use a real browser session
+            "cookiesfrombrowser": ("chrome",),
+            # 2. Use mobile clients which are less restricted
+            "extractor_args": {"youtube": {"player_client": ["ios", "android", "mweb"]}},
             "progress_hooks": [self.end_hook],
             "postprocessors": [
                 {
@@ -54,18 +56,11 @@ class Youtube:
                 }
             ],
         }
-        logger.info(f"Download options: {download_options}")
+
         with yt_dlp.YoutubeDL(download_options) as ydl:
-            ydl.cache.remove()
+            # Avoid removing cache every single time; it looks bot-like
             try:
-                self.parent.should_update_song_list = True
-                logger.info(f"Downloading URL: {link}")
                 ydl.download([link])
-                logger.info("Download is Done")
-                self.parent.should_update_song_list = False
-                self.message_queue.put("Done")
-                logger.info("Done")
-            except yt_dlp.utils.DownloadError as error:
-                self.parent.should_update_song_list = False
-                logger.info(f"Unable to download video with error: {error}")
-                raise yt_dlp.utils.DownloadError(f"Unable to download video with error: {error}")
+            except Exception as e:
+                logger.error(f"Download failed: {e}")
+                raise
