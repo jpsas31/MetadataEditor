@@ -84,7 +84,7 @@ class AudioPlayer:
 
             # Create playback device
             self.device = miniaudio.PlaybackDevice(
-                sample_rate=self._sample_rate, nchannels=self._num_channels
+                sample_rate=self._sample_rate, nchannels=self._num_channels, buffersize_msec=30
             )
             self.is_playing_flag = True
             if self.ffmpegInstance:
@@ -109,7 +109,7 @@ class AudioPlayer:
 
             # Create playback device
             self.device = miniaudio.PlaybackDevice(
-                sample_rate=self._sample_rate, nchannels=self._num_channels
+                sample_rate=self._sample_rate, nchannels=self._num_channels, buffersize_msec=30
             )
             self.is_playing_flag = True
 
@@ -159,9 +159,7 @@ class AudioPlayer:
 
     def resume_pause(self):
         """Toggle between play and pause."""
-        with self.lock:
-            if self.paused or not self.is_playing_flag:
-                pass
+        # with self.lock:
         if self.paused or not self.is_playing_flag:
             self.play()
         else:

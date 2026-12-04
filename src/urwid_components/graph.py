@@ -18,7 +18,7 @@ palette = [
 
 class Visualizer(urwid.BarGraph):
     def __init__(self, num_channels):
-        self.fft = FFT(window_size=2048, type="simple")
+        self.fft = FFT(window_size=2048, type="circle")
         satt = {(1, 0): "bg 1 smooth", (2, 0): "bg 2 smooth"}
 
         super().__init__(["bg background", "bg 1", "bg 2"], satt=satt)
@@ -32,7 +32,7 @@ class Visualizer(urwid.BarGraph):
         ).astype(int)
         self.num_channels = num_channels
 
-    def update_graph(self) -> bool:
+    def update_graph(self):
         result = self.get_fft_data()
         if result is None:
             return True
@@ -42,7 +42,7 @@ class Visualizer(urwid.BarGraph):
         ]
 
         frame_peak = np.max(result)
-        self.current_max = max(self.current_max * 0.95, frame_peak)
+        self.current_max = max(self.current_max, frame_peak)
 
         safe_max = max(self.current_max, 0.001)
 
@@ -63,8 +63,8 @@ class Visualizer(urwid.BarGraph):
             new_targets = np.maximum.reduceat(current_data, self.indices)
             self.target_bars = new_targets
 
-        attack = 0.85  # Smooths the jump up slightly
-        release = 0.85  # Smooths the fall down
+        attack = 1  # Smooths the jump up slightly
+        release = 0.5  # Smooths the fall down
 
         self.current_bars = np.where(
             self.target_bars > self.current_bars,

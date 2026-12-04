@@ -1,0 +1,150 @@
+ Combined list from OpenCode, Pi, and Claude audits. Re-audited against working tree 2026-07-03; items marked (new) come from that audit.
+
+ Removed since last revision:
+ - tagModifier album_art APIC check — fixed (now `is None`)
+ - fft.py broken fft(self, player) method — deleted
+ - "ID3() file handle never closed" — invalid: mutagen loads tags into memory, no persistent handle
+ - "src/accceptedFileTypes.py typo/unused" — file no longer exists
+
+  ---
+  Bugs
+
+  1. view.py:47-53 — _update_song_list appends new songs to end of walker while ViewInfo.add_song keeps self.songs sorted via bisect.insort — UI order diverges from data model; _move_focus/_play_song then show/edit/play the wrong file
+  2. (new) media.py:130-138 — play() resume adjusts _start_time BEFORE computing current_pos_ms, so the computed position = real position − pause duration → every resume rewinds by however long playback was paused
+  3. (new) trackInfo.py:139 — requests.head() does not follow redirects by default and coverartarchive.org answers 307 → status != 200 → cover_url always None → MusicBrainz cover art is never fetched (Spotify is the only working cover source)
+  4. (new) editorView.py:75 — change_focus calls self.song_list._update_metadata_panel(), a method that does not exist on ListMod → AttributeError when a song button is clicked
+  5. (new) help.py:37 — scope_descriptions lacks "music_player" (present in default_keybinds.toml) → KeyError; KeyHandler.handle_key swallows it, so F1 help silently does nothing
+  6. (new) graph.py / musicPlayerView.py:24 — Visualizer.num_channels is frozen at construction (player default = 2); for mono files the FFT reshape(-1, 2) mixes wrong; player._num_channels updates per file but the visualizer is never told
+  7. (new) media.py — loop mode is a no-op: is_playing() consults _loop_enabled but nothing restarts the track when the stream ends (same class of gap as the volume no-op, item 62-old)
+  8. (new) metadataEditor.py:27,218 — fill_progress ProgressBar is created and updated but never mounted in any widget tree — progress invisible to the user
+  9. (new) youtubeEdit.py:30-42 — set_edit_text spawns the download thread then immediately calls parent._update_song_list(), before the download finished → the new file only shows up on a later refresh; read_only is toggled both in set_edit_text and inside the thread, racing each other
+  10. (new) mainLoop.py:86-97 — register_timed_update stores only the first alarm handle; after the wrapper re-arms itself the stored handle is stale, so the returned cancel function (and _cancel_alarm) cannot actually stop the recurring alarm
+
+  Visualizer Desync — Plan (analysis 2026-07-03)
+
+  Symptom: bars lead the audio by ~200ms and move in coarse ~5 Hz steps despite the 30 FPS redraw alarm.
+  Causes:
+    a. stream_pcm (media.py:228-229) fires audio_callback when miniaudio QUEUES a chunk, not when it is heard; PlaybackDevice (media.py:86,111) uses the default buffersize_msec=200 → visualization leads audio by ~200ms.
+    b. One 200ms callback delivers ~8820 frames but SimpleBuffer keeps only the last 2048 samples (46ms) (fft.py:96-100) → ~77% of audio never visualized, and new data lands only every ~200ms → staircase motion.
+    c. Attack/release 0.85 smoothing (graph.py:66-73) adds 2-3 frames of visual lag; slow-decay current_max normalization (graph.py:45) pumps levels for ~1-2s after peaks.
+
+  Plan:
+    Step 0 — Confirm: temporarily log len(sample_data) in Visualizer._on_audio_data; expect ~35280 bytes arriving every ~200ms.
+    Step 1 — Quick win: pass buffersize_msec=30-50 to BOTH PlaybackDevice constructors (media.py:86, 111). Lead drops to ~30-50ms and chunk size ≈ FFT window → real ~20-30 Hz data cadence. Re-evaluate feel before going further.
+    Step 2 — Correct sync (only if Step 1 not enough): decouple ingest from display. Replace SimpleBuffer with a multi-second ring buffer (the unused NumpyDeque fits) plus a running total-samples-written counter in ingest_audio. At render time compute play_cursor = get_play_position() * sample_rate / 1000 and FFT the 2048-sample window ENDING at the play cursor (clamp to buffer bounds). Exact sync at any device buffer size; window slides every frame, killing the staircase too.
+    Step 3 — Polish (alongside either step): release ~0.5-0.6 for snappier decay; current_max decay 0.90 or per-frame normalization; pass the real file channel count to Visualizer on load (fixes Bug 6); split oversized chunks before buffer.extend so no audio is skipped.
+
+  Thread Safety
+
+  11. media.py:194-200 — get_play_position() reads shared state without a lock
+  12. media.py:126-145 — play() checks self.paused/is_playing_flag after releasing the lock
+  13. media.py:160-166 — resume_pause() reads paused/is_playing_flag with no lock; leftover commented-out `# with self.lock:` at line 162 should be resolved (lock it or delete the comment)
+  14. metadataEditor.py:179-246 — _automatic_cover modifies urwid widgets (footer, progress bar) from ThreadPoolExecutor workers — urwid is not thread-safe; also time.sleep(5) inside the worker
+  15. albumArtCache.py:33-34 — _memory_cache dict has no thread protection despite being accessed from multiple threads
+  16. list.py:164-190 — _show_volume_feedback / _show_loop_feedback spawn threads just to sleep + clear status — race conditions; should use urwid.MainLoop.set_alarm_in
+
+  Silent Failures
+
+  17. metadataEditor.py:149-157 — fill_fields uses except Exception: pass — auto-fill failures invisible
+  18. media.py:82-83, 106-108, 154-158, 173-178 — device errors silently ignored with pass
+  19. (new) newkeyhandler.py:213-215 — handle_key catches every action exception and only writes it to the log file; any handler crash looks like a dead key in the UI
+
+  Code Quality
+
+  20. media.py — _start_playback and _start_streaming_playback are near-duplicates
+  21. list.py:164-190 — _show_volume_feedback and _show_loop_feedback are structurally identical
+  22. editorView.py:86-90 duplicates metadataEditor._update_ui_with_metadata:92-97 — same magic indices contents[1], [3], [5], [7], [8] in two places
+  23. fft.py:150 — parameter named type shadows Python's built-in
+  24. fft.py:150 — Literal["simple", "circle"] incomplete — "amortized" and "mirrored" are handled but not listed
+  25. media.py — ffmpegInstance is camelCase while everything else is snake_case
+  26. editorView.py:36 — "Escribe link: " is Spanish in an otherwise English UI (also youtube_descarga, texto_info)
+  27. trackInfo.py:60-68 — docstring says query parameter but actual signature is title, artist, album, file_path
+  28. (new) editorBox.py:38-39 — keypress calls self.modifier() (re-instantiating/parsing MP3Editor) on EVERY keystroke, and reads get_text() before the pressed key is applied, so Enter saves the text minus the last edit in some layouts
+  29. (new) mainLoop.py:158 — dialog() signature `align=Literal["center", "left", "right"]` uses the typing construct as the default VALUE instead of an annotation
+  30. (new) mainLoop.py:122-127 — main_shadow's bg parameter is immediately overwritten; overlay hardcodes 50x30 regardless of terminal size
+  31. (new) list.py:192-198 — _move_focus emits five logger.debug lines per keystroke
+  32. (new) graph.py:35-38 — update_graph annotated -> bool but returns tuple; the `return True` branch would explode at the unpacking call site (mainLoop.py:176), it is only saved by get_fft_data() never returning None
+
+  Dead Code
+
+  33. fft.py:7-79,106-146 — AmortizedBuffer, NumpyDeque, MirroredRingBuffer only reachable via FFT(type=...) but the sole caller (graph.py:21) always uses "simple"
+  34. metadataEditor.py:75-78,125-147 — _connect_signals is never called, so edit_handler (with its except-pass and magic indices [3, 5, 7]) is dead; typed edits only persist via EditorBox Enter
+  35. ansiParser.py:181-212 — _test_parse_album_art_from_cache() left in production code
+  36. urwid_components/ansiText.py:40-79 — same test function duplicated; also unreachable print after return at 75-76
+  37. urwid_components/ansiWidget.py — entire ANSIWidget/ANSICanvas classes unused (only a commented reference in ansiText.py:69)
+  38. urwid_components/graph.py:10-16 — palette dict defined but never used (duplicates MainLoopManager.Palette entries)
+  39. editorView.py:43 — # self.text_info commented-out widget
+  40. (new) media.py — decoded_audio, _playback_speed, _sample_width(only read), stop_event are set but never drive anything; stop_event is set on exit yet nothing waits on it; docstring advertises seek/speed features that don't exist
+  41. (new) view.py:27 — should_update_song_list assigned and never read; View._generate_menu is never called (ViewManager builds the shared walker with its own copy)
+  42. (new) header.py — Header.set_mode / EDIT_MODE / VIEW_MODE never used (only a commented import in metadataEditor.py); header renders as a permanently empty line
+
+  Architecture
+
+  43. viewInfo.py:15 — os.chdir(dir) in __init__ mutates process-wide CWD — non-reentrant, breaks tests; every file access in the app silently depends on it
+  44. viewInfo.py:17 / view.py:45 — file filters inconsistent AND wrong: viewInfo uses substring `"mp3" in x` (matches "notmp3.txt"), view.py uses endswith(".mp3"); trackInfo regex already supports flac/ogg/m4a/wav/aac but the UI never lists them
+  45. tagModifier.py:92-112 — MP3Editor does ID3 I/O AND orchestrates API metadata lookup — should be separate concerns
+  46. trackInfo.py:10-19 — load_dotenv(), musicbrainzngs.set_useragent(), set_rate_limit() run at module import time
+  47. trackInfo.py — global _spotify_client — should be a singleton class or injected
+  48. mainLoop.py:76-84 — _check_messages polls main_display.youtube.message_queue directly — breaks encapsulation; should use observer/event pattern
+  49. urwid_components/ — inconsistent import style (graph.py and ansiText.py use `from fft import FFT` / `from ansiParser import ...` vs `from src....` everywhere else) — only works because ViewInfo os.chdir + sys.path luck; no src/__init__.py
+  50. main.py:9 — raise Warning(...) misuses Warning class — should be sys.exit()
+  51. youtube.py:47 — Chrome cookies hardcoded — no way to configure a different browser
+  52. viewManager.py:83-94 vs view.py:65-76 — two _generate_menu methods: ViewManager builds non-selectable Text widgets (initial songs unclickable), View._update_song_list appends Button widgets (clickable but crash, see item 4) — inconsistent widget types in the same walker
+  53. (new) main.py:16-18 — joins ALL non-daemon threads on exit; combined with the non-daemon ydl_download thread (youtubeEdit.py:57) the app hangs on quit until a download finishes
+
+  Security
+
+  54. albumArtCache.py:92,124 — pickle.load/dump for disk cache — attacker-controlled cache dir = arbitrary code execution; swap for JSON
+  55. list.py:104-111 — os.remove(file_name) with no confirmation dialog and no trash/undo
+  56. trackInfo.py:18 — personal email hardcoded as MusicBrainz user agent
+
+  Resource Leaks
+
+  57. media.py:233-261 — subprocess.Popen stdout pipe never explicitly closed; terminate() without wait() = zombie processes
+  58. (new) media.py:168-180 — stop() (and pause()) never terminate ffmpegInstance — the ffmpeg process keeps running against a blocked pipe until the next play replaces it
+  59. simpleTrackInfo.py:129 — PIL Image.open() result never closed; also ImageFile.LOAD_TRUNCATED_IMAGES global set AFTER the first open, per call
+
+  Logging
+
+  60. All print() calls in media.py, tagModifier.py, trackInfo.py, metadataEditor.py bypass the configured logger — errors invisible in TUI and corrupt the urwid screen
+  61. (new) logging_config.py — logging.basicConfig on the ROOT logger with filemode="w" (log truncated), level=DEBUG hardcoded, and third-party libs (yt-dlp, spotipy) dumped into the same file
+
+  Performance
+
+  62. albumArtCache.py:62 — LRU eviction uses list.remove() which is O(n) — should use collections.OrderedDict; also md5 of the full image bytes on every get()
+  63. viewInfo.py / simpleTrackInfo.py — song_info() and _update_album_art() do file I/O (ID3 parse, climage convert) on the main thread on cache miss — UI stutter on large libraries; update_track also does an O(n) linear scan for the index
+
+  pyproject.toml
+
+  64. Author placeholder "Your Name" / "you@example.com" never filled in
+  65. Empty description = ""
+  66. References non-existent "src/Untitled-1.py" in ruff per-file-ignores
+  67. No [project.scripts] entry point — can't install and run as a command
+
+  Missing Tests
+
+  68. fft.py — 4 buffer implementations, complex numerical code, zero tests
+  69. urwid_components/list.py — 255 lines, core navigation, zero tests
+  70. urwid_components/metadataEditor.py — 246 lines, core feature, zero tests
+  71. All other urwid_components/ widgets untested except help (tests/test_help.py exists)
+  72. test_media.py — only tests trivial getters, no tests for play(), pause(), set_media()
+  73. test_youtube.py — only tests YoutubeLogger, Youtube class itself untested
+  74. test_track_info.py — only tests _clean_query regex, no API call tests
+  75. No integration tests
+
+  Missing Features / UX
+
+  76. Volume control is a no-op — set_volume() stores value but ffmpeg_stream_pcm() never applies it
+  77. No seek UI or seek method exposed from AudioPlayer
+  78. No shuffle mode
+  79. Loop/volume feedback is only a transient 2s footer message — no persistent indicator
+  80. No genre, year, track number, disc number, lyrics, or comment editing
+  81. No multi-format support in UI (only MP3 despite infrastructure for others)
+  82. No batch rename ({artist} - {title}.mp3)
+  83. No undo/redo
+  84. No multi-select editing
+  85. No search/filter in song list
+  86. No sorting options
+  87. No way to cancel YouTube downloads in progress
+  88. No directory rescan keybind
+  89. Visualizer palette (bg 1, bg 2) has no fallback if palette is customized

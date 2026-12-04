@@ -20,6 +20,7 @@ dependencies = [
     "yt-dlp",
     "python-dotenv",
     "mutagen",
+    "numpy",
     "climage",
     "musicbrainzngs",
 ]
@@ -32,7 +33,6 @@ readme = "README.md"
 dev = [
     "ruff",
     "pytest",
-    "matplotlib>=3.10.8",
 ]
 
 [tool.ruff]

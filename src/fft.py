@@ -3,6 +3,10 @@ from typing import Literal
 
 import numpy as np
 
+from src.logging_config import setup_logging
+
+logger = setup_logging(__name__)
+
 
 class AmortizedBuffer:
     def __init__(self, maxlen, multiplier=10):
@@ -185,6 +189,8 @@ class FFT:
         """Called by the AudioPlayer thread whenever new audio is played."""
         if not sample_data:
             return
+
+        logger.warning(f"CHECKLEN '{len(sample_data)}'")
         audio_float = self.process_pcm_to_fft(sample_data, num_channels)
         # Lock while writing
         with self.lock:
@@ -200,24 +206,4 @@ class FFT:
 
         windowed = window_data * self.window
         magnitudes = np.abs(np.fft.rfft(windowed)) * self.window_constant
-        return magnitudes
-
-    def fft(self, player):
-        if not (player.ffmpegInstance and player.ffmpegInstance.stdout):
-            return None
-
-        sample_data = player.sample_data
-        if sample_data is None or len(sample_data) == 0:
-            return None
-
-        audio_float = self.process_pcm_to_fft(sample_data, player._num_channels)
-        self.buffer.extend(audio_float)
-        window_data = self.buffer.get_window()
-
-        if len(window_data) < self.window_size:
-            return None
-
-        windowed = window_data * self.window
-        magnitudes = np.abs(np.fft.rfft(windowed)) * self.window_constant
-
         return magnitudes

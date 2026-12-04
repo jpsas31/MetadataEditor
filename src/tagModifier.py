@@ -76,7 +76,7 @@ class MP3Editor:
         title = self.audiofile.get("TIT2").text[0] if self.audiofile.get("TIT2") else ""
         album = self.audiofile.get("TALB").text[0] if self.audiofile.get("TALB") else ""
         artist = self.audiofile.get("TPE1").text[0] if self.audiofile.get("TPE1") else ""
-        album_art = False if self.audiofile.get("APIC:Cover") == "" else True
+        album_art = False if self.audiofile.get("APIC:Cover") is None else True
         album_art = "Has cover" if album_art else "No Cover"
         return title, album, artist, album_art
 
